@@ -204,10 +204,7 @@
           plan: 'Gratis',
         },
         products: [],
-        cart: [
-          { productId: 'p5', qty: 3 },
-          { productId: 'p7', qty: 2 },
-        ],
+        cart: [],
         posSearch: '',
         posCategory: 'Semua',
         cartDiscount: 0,
@@ -281,6 +278,38 @@
       } catch (e) { return iso; }
     }
 
+    function localDateKey(input = new Date()) {
+      const d = input instanceof Date ? input : new Date(input);
+      if (Number.isNaN(d.getTime())) return '';
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function isAdminUser() {
+      return !!(window.authUser && window.authUser.isAdmin);
+    }
+
+    function requireAdmin() {
+      if (isAdminUser()) return true;
+      showToast('Akses ditolak: hanya admin yang bisa mengubah data ini.', 'error');
+      return false;
+    }
+
+    function safeImgSrc(url) {
+      const s = String(url || '').trim();
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+      if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return escapeHtml(s);
+      return '';
+    }
+
+    function csvCell(val) {
+      let s = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
     function escapeHtml(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -324,7 +353,7 @@
     }
 
     function getOverdueKasbon() {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localDateKey();
       return state.kasbon.filter(k => Math.max(0, k.totalAmount - k.paidAmount) > 0 && k.dueDate && k.dueDate < today);
     }
     function daysOverdue(k) {
@@ -396,11 +425,11 @@
       if (!t || t.status === 'dibatalkan') return;
       const reason = document.getElementById('cx-reason').value;
       t.items.forEach(it => {
-        const p = state.products.find(x => x.name === it.name);
+        const p = state.products.find(x => (it.id && x.id === it.id) || x.name === it.name);
         if (p) p.stock += it.qty;
       });
       if (t.method === 'Kasbon') {
-        const k = state.kasbon.find(x => x.name === t.customerName);
+        const k = state.kasbon.find(x => (t.kasbonId && x.id === t.kasbonId) || x.name === t.customerName);
         if (k) {
           k.totalAmount = Math.max(k.paidAmount, k.totalAmount - t.total);
           k.history.unshift({ date: new Date().toISOString(), type: 'batal', amount: t.total, note: 'Dibatalkan ' + t.id });
@@ -453,7 +482,18 @@
       r.readAsText(f);
     }
     function applyImport() {
-      state = { ...getDefaultState(), ...window._pendingImport, currentView: 'settings' };
+      if (!requireAdmin()) return;
+      const imp = window._pendingImport || {};
+      const cleanProducts = (Array.isArray(imp.products) ? imp.products : []).map(p => ({
+        ...p,
+        buyPrice: Math.max(0, Number(p.buyPrice) || 0),
+        sellPrice: Math.max(0, Number(p.sellPrice) || 0),
+        stock: Math.max(0, Number(p.stock) || 0),
+        image: p.image ? (safeImgSrc(p.image) || null) : null,
+      }));
+      const cleanProfile = { ...getDefaultState().profile, ...(imp.profile && typeof imp.profile === 'object' ? imp.profile : {}) };
+      if (cleanProfile.qrisImage) cleanProfile.qrisImage = safeImgSrc(cleanProfile.qrisImage) || '';
+      state = { ...getDefaultState(), ...imp, products: cleanProducts, profile: cleanProfile, currentView: 'settings' };
       window._pendingImport = null;
       saveState();
       closeModal();
@@ -546,6 +586,7 @@
     }
     function addStaff(e) {
       e.preventDefault();
+      if (!requireAdmin()) return;
       const name = document.getElementById('sf-name').value.trim();
       const pin = document.getElementById('sf-pin').value.trim();
       const role = document.getElementById('sf-role').value;
@@ -556,6 +597,7 @@
       render();
     }
     function removeStaff(id) {
+      if (!requireAdmin()) return;
       if (state.staff.length <= 1) return;
       const target = state.staff.find(x => x.id === id);
       if (target && target.role === 'Pemilik' && state.staff.filter(x => x.role === 'Pemilik').length <= 1) {
@@ -663,6 +705,7 @@
 
     // --- QRIS warung ---
     function uploadQris(ev) {
+      if (!requireAdmin()) { ev.target.value = ''; return; }
       const f = ev.target.files[0];
       ev.target.value = '';
       if (!f) return;
@@ -685,13 +728,14 @@
       r.readAsDataURL(f);
     }
     function removeQris() {
+      if (!requireAdmin()) return;
       delete state.profile.qrisImage;
       saveState();
       showToast('QRIS dihapus');
       render();
     }
     function renderQrisCard() {
-      const q = state.profile.qrisImage;
+      const q = safeImgSrc(state.profile.qrisImage);
       return `
         <div class="bg-white rounded-2xl p-6 border border-slate-200 flex flex-col sm:flex-row gap-5 sm:items-center">
           <div class="w-32 h-32 shrink-0 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden">
@@ -1340,8 +1384,8 @@
 
             <div class="p-3 border-t border-slate-100">
               <button type="button" onclick="authLogout()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition">
-                <i data-lucide="globe" class="w-4 h-4"></i>
-                <span>Lihat Landing Page</span>
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+                <span>Keluar Akun</span>
               </button>
             </div>
           </aside>
@@ -1410,8 +1454,8 @@
     // VIEW 3: BERANDA / DASHBOARD
     // =========================================================================
     function renderDashboard() {
-      const todayKey = new Date().toISOString().slice(0, 10);
-      const todayTrx = state.transactions.filter(t => t.date.slice(0, 10) === todayKey && t.status !== 'dibatalkan');
+      const todayKey = localDateKey();
+      const todayTrx = state.transactions.filter(t => localDateKey(t.date) === todayKey && t.status !== 'dibatalkan');
       const omzetToday = todayTrx.reduce((s, t) => s + t.total, 0);
       const profitToday = todayTrx.reduce((s, t) => s + (t.total - (t.costTotal || 0)), 0);
       const lowStock = getLowStockProducts();
@@ -1551,9 +1595,9 @@
       for (let i = 6; i >= 0; i--) {
         const d = new Date();
         d.setDate(d.getDate() - i);
-        const key = d.toISOString().slice(0, 10);
+        const key = localDateKey(d);
         days.push(d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric' }));
-        const trxs = state.transactions.filter(t => t.date.slice(0, 10) === key);
+        const trxs = state.transactions.filter(t => localDateKey(t.date) === key && t.status !== 'dibatalkan');
         const om = trxs.reduce((s, t) => s + t.total, 0);
         const lb = trxs.reduce((s, t) => s + (t.total - (t.costTotal || 0)), 0);
         omzetData.push(om);
@@ -1726,7 +1770,7 @@
         <div class="bg-white rounded-2xl p-3.5 border transition flex flex-col justify-between ${qty > 0 ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200 hover:border-brand-300'} ${out ? 'opacity-60' : ''}">
           <div>
             <div class="relative mb-2.5">
-              ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-full aspect-square rounded-xl object-cover border border-slate-200 bg-white" />` : `<div class="w-full aspect-square rounded-xl ${meta.bg} ${meta.border} border flex items-center justify-center text-5xl">${meta.emoji}</div>`}
+              ${safeImgSrc(p.image) ? `<img src="${safeImgSrc(p.image)}" alt="${escapeHtml(p.name)}" class="w-full aspect-square rounded-xl object-cover border border-slate-200 bg-white" />` : `<div class="w-full aspect-square rounded-xl ${meta.bg} ${meta.border} border flex items-center justify-center text-5xl">${meta.emoji}</div>`}
               <span class="absolute top-2 right-2 shadow-sm text-[10px] font-bold px-2 py-0.5 rounded-full ${
                 out ? 'bg-rose-100 text-rose-700' : p.stock <= state.profile.lowStockThreshold ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
               }">${out ? 'Habis' : `Stok ${p.stock}`}</span>
@@ -1913,8 +1957,8 @@
                 <h3 class="text-sm font-bold text-slate-900 mb-3">2. Scan Kode QRIS</h3>
                 <div class="flex flex-col items-center p-5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
                   <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-3">
-                    ${state.profile.qrisImage
-                      ? `<img src="${state.profile.qrisImage}" alt="QRIS warung" class="w-48 h-48 object-contain" />`
+                    ${safeImgSrc(state.profile.qrisImage)
+                      ? `<img src="${safeImgSrc(state.profile.qrisImage)}" alt="QRIS warung" class="w-48 h-48 object-contain" />`
                       : `<div class="w-48 h-48 flex flex-col items-center justify-center text-center text-xs text-slate-500 gap-2"><i data-lucide="qr-code" class="w-10 h-10 text-slate-400"></i>Belum ada QRIS.<br>Unggah di Pengaturan.</div>`}
                   </div>
                   <p class="text-xs font-bold text-slate-800">${escapeHtml(state.profile.storeName)}</p>
@@ -1954,12 +1998,13 @@
             </div>
 
             <div class="bg-white rounded-2xl p-5 border border-slate-200 grid sm:grid-cols-2 gap-3">
+              ${state.checkoutMethod === 'Kasbon' && state.checkoutKasbonId === 'new' ? '' : `
               <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Pembeli (opsional)</label>
                 <input type="text" value="${escapeHtml(state.checkoutCustomerName)}" oninput="state.checkoutCustomerName=this.value" placeholder="Pelanggan Umum"
                   class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm" />
-              </div>
-              <div>
+              </div>`}
+              <div class="${state.checkoutMethod === 'Kasbon' && state.checkoutKasbonId === 'new' ? 'sm:col-span-2' : ''}">
                 <label class="block text-xs font-semibold text-slate-600 mb-1">Catatan Struk</label>
                 <input type="text" value="${escapeHtml(state.cartNote)}" oninput="state.cartNote=this.value" placeholder="Cth: Titip anak, plastik pisah"
                   class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm" />
@@ -2021,6 +2066,7 @@
       }
 
       let customerName = state.checkoutCustomerName.trim() || 'Pelanggan Umum';
+      let kasbonId = null;
       if (state.checkoutMethod === 'Kasbon') {
         if (state.checkoutKasbonId === 'new') {
           if (!state.checkoutCustomerName.trim()) {
@@ -2028,6 +2074,7 @@
             return;
           }
           const newId = 'k' + Date.now();
+          kasbonId = newId;
           state.kasbon.unshift({
             id: newId,
             name: customerName,
@@ -2042,6 +2089,7 @@
         } else {
           const k = state.kasbon.find(x => x.id === state.checkoutKasbonId);
           if (k) {
+            kasbonId = k.id;
             k.totalAmount += cs.total;
             k.history.unshift({ date: new Date().toISOString(), type: 'hutang', amount: cs.total, note: 'Tambah belanja kasir' });
             customerName = k.name;
@@ -2056,13 +2104,14 @@
       }
 
       const now = new Date();
-      const seq = String(state.transactions.length + 1).padStart(3, '0');
-      const trxId = `TRX-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${seq}`;
+      const uid = `${now.getTime().toString(36).toUpperCase().slice(-5)}${Math.random().toString(36).toUpperCase().slice(2, 4)}`;
+      const trxId = `TRX-${localDateKey(now).replace(/-/g, '')}-${uid}`;
 
       const trx = {
         id: trxId,
         date: now.toISOString(),
         customerName,
+        kasbonId,
         kasir: activeStaff().name,
         method: state.checkoutMethod,
         subtotal: cs.subtotal,
@@ -2072,7 +2121,7 @@
         cashReceived: state.checkoutMethod === 'Tunai' ? Number(state.checkoutCashReceived) : (state.checkoutMethod === 'QRIS' ? cs.total : 0),
         change: state.checkoutMethod === 'Tunai' ? Math.max(0, Number(state.checkoutCashReceived) - cs.total) : 0,
         note: state.cartNote.trim(),
-        items: cs.detailed.map(i => ({ name: i.name, qty: i.qty, price: i.sellPrice, buyPrice: i.buyPrice }))
+        items: cs.detailed.map(i => ({ id: i.id, name: i.name, qty: i.qty, price: i.sellPrice, buyPrice: i.buyPrice }))
       };
 
       state.transactions.unshift(trx);
@@ -2238,6 +2287,7 @@
       const trx = state.transactions.find(t => t.id === trxId);
       if (!trx) return;
       const text = buildReceiptText(trx);
+      window._copyBuf = text;
       openModal(`
         <div class="p-5 border-b border-slate-100 flex items-center justify-between">
           <h3 class="font-bold text-slate-900 flex items-center gap-2"><i data-lucide="message-circle" class="w-5 h-5 text-green-600"></i> Pratinjau Pesan WhatsApp</h3>
@@ -2246,7 +2296,7 @@
         <div class="p-5">
           <pre class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs whitespace-pre-wrap font-mono text-slate-800 max-h-72 overflow-y-auto">${escapeHtml(text)}</pre>
           <div class="flex gap-2 mt-4">
-            <button type="button" onclick="copyText(${JSON.stringify(text)}, 'Pesan WA disalin! Siap ditempel.'); closeModal();" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm">Salin Pesan WA</button>
+            <button type="button" onclick="copyText(window._copyBuf, 'Pesan WA disalin! Siap ditempel.'); closeModal();" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm">Salin Pesan WA</button>
             <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm">Tutup</button>
           </div>
         </div>
@@ -2314,7 +2364,7 @@
         <tr class="hover:bg-slate-50/80 transition">
           <td class="py-3 px-4">
             <div class="flex items-center gap-2.5">
-              ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-white shrink-0" />` : `<span class="w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center text-base shrink-0">${meta.emoji}</span>`}
+              ${safeImgSrc(p.image) ? `<img src="${safeImgSrc(p.image)}" alt="${escapeHtml(p.name)}" class="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-white shrink-0" />` : `<span class="w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center text-base shrink-0">${meta.emoji}</span>`}
               <div>
                 <p class="font-bold text-slate-900">${escapeHtml(p.name)}</p>
                 <p class="text-[11px] text-slate-500">${escapeHtml(p.category)} • per ${escapeHtml(p.unit)}</p>
@@ -2361,6 +2411,7 @@
     }
 
     function quickRestock(id, delta) {
+      if (!requireAdmin()) return;
       const p = state.products.find(x => x.id === id);
       if (!p) return;
       p.stock = Math.max(0, p.stock + delta);
@@ -2411,7 +2462,7 @@
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Foto Produk (opsional)</label>
             <div class="flex items-center gap-3">
-              <div id="pm-img-preview" class="w-16 h-16 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">${p && p.image ? `<img src="${p.image}" class="w-full h-full object-cover" />` : '<i data-lucide="image" class="w-6 h-6 text-slate-300"></i>'}</div>
+              <div id="pm-img-preview" class="w-16 h-16 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">${p && safeImgSrc(p.image) ? `<img src="${safeImgSrc(p.image)}" class="w-full h-full object-cover" />` : '<i data-lucide="image" class="w-6 h-6 text-slate-300"></i>'}</div>
               <div class="flex flex-col gap-2">
                 <label class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold cursor-pointer text-center">Pilih Gambar<input type="file" accept="image/*" class="hidden" onchange="previewProductImage(event)" /></label>
                 <button type="button" onclick="clearProductImage()" class="text-xs font-semibold text-rose-600 hover:underline text-left">Hapus gambar</button>
@@ -2432,6 +2483,7 @@
 
     function saveProductForm(e, id) {
       e.preventDefault();
+      if (!requireAdmin()) return;
       const data = {
         name: document.getElementById('pm-name').value.trim(),
         category: document.getElementById('pm-cat').value,
@@ -2476,6 +2528,7 @@
     }
 
     function deleteProduct(id) {
+      if (!requireAdmin()) return;
       state.products = state.products.filter(x => x.id !== id);
       state.cart = state.cart.filter(c => c.productId !== id);
       saveState();
@@ -2677,6 +2730,7 @@
       if (!k) return;
       const sisa = Math.max(0, k.totalAmount - k.paidAmount);
       const msg = `Halo ${k.name}, salam hangat dari ${state.profile.storeName}. Sekadar mengingatkan catatan belanja (${k.note}) dengan sisa ${formatRp(sisa)}. Pembayaran bisa dititipkan saat mampir atau transfer. Terima kasih banyak ya!`;
+      window._copyBuf = msg;
       openModal(`
         <div class="p-5 border-b border-slate-100 flex items-center justify-between">
           <h3 class="font-bold text-slate-900">Pengingat WhatsApp Sopan</h3>
@@ -2686,7 +2740,7 @@
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-slate-800 leading-relaxed">${escapeHtml(msg)}</div>
           <div class="flex gap-2 mt-4">
             <a href="${waLink(k.phone, msg)}" target="_blank" rel="noopener" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm text-center">Kirim via WhatsApp</a>
-            <button type="button" onclick="copyText(${JSON.stringify(msg)}, 'Pesan pengingat WA disalin!'); closeModal();" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm">Salin Pesan WA</button>
+            <button type="button" onclick="copyText(window._copyBuf, 'Pesan pengingat WA disalin!'); closeModal();" class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold text-sm">Salin Pesan WA</button>
             <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm">Tutup</button>
           </div>
         </div>
@@ -2700,7 +2754,7 @@
       const now = new Date();
       return state.transactions.filter(t => {
         if (t.status === 'dibatalkan') return false;
-        if (state.reportPeriod === 'today') return t.date.slice(0, 10) === now.toISOString().slice(0, 10);
+        if (state.reportPeriod === 'today') return localDateKey(t.date) === localDateKey(now);
         const diffDays = (now - new Date(t.date)) / (1000 * 60 * 60 * 24);
         if (state.reportPeriod === '7d') return diffDays <= 7;
         return diffDays <= 30;
@@ -2858,7 +2912,7 @@
       const list = getFilteredTransactions();
       const rows = [['No Struk', 'Tanggal', 'Pembeli', 'Metode', 'Subtotal', 'Diskon', 'Total', 'Modal']];
       for (const t of list) {
-        rows.push([t.id, t.date, `"${t.customerName.replace(/"/g, '""')}"`, t.method, t.subtotal, t.discount, t.total, t.costTotal || 0]);
+        rows.push([csvCell(t.id), csvCell(t.date), csvCell(t.customerName), csvCell(t.method), t.subtotal, t.discount, t.total, t.costTotal || 0]);
       }
       const csv = rows.map(r => r.join(',')).join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -2961,6 +3015,7 @@
 
     function saveSettingsForm(e) {
       e.preventDefault();
+      if (!requireAdmin()) return;
       state.profile.storeName = document.getElementById('st-store').value.trim() || state.profile.storeName;
       state.profile.ownerName = document.getElementById('st-owner').value.trim() || state.profile.ownerName;
       state.profile.phone = document.getElementById('st-phone').value.trim();
@@ -2989,6 +3044,7 @@
     }
 
     function resetDemoData() {
+      if (!requireAdmin()) return;
       const keepView = state.currentView;
       state = getDefaultState();
       state.currentView = keepView;
