@@ -74,20 +74,6 @@
 </head>
 <body class="antialiased selection:bg-brand-100 selection:text-brand-900">
 
-  <!-- TOP PROTOTYPE FLOW BAR -->
-  <div id="flow-bar" class="sticky top-0 z-50 bg-slate-900/95 backdrop-blur border-b border-slate-800 text-slate-200 px-3 py-2">
-    <div class="max-w-7xl mx-auto flex items-center gap-2">
-      <div class="hidden sm:flex items-center gap-1.5 pr-3 border-r border-slate-700 shrink-0">
-        <span class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
-        <span class="text-xs font-semibold tracking-wide text-slate-100">Alur Desain</span>
-      </div>
-      <div id="flow-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 flex-1"></div>
-      <button id="btn-toggle-flowbar" type="button" title="Sembunyikan / Tampilkan info alur" class="hidden md:inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white px-2 py-1 rounded-md hover:bg-slate-800 shrink-0">
-        <span id="flow-step-indicator">1/10</span>
-      </button>
-    </div>
-  </div>
-
   <!-- ROOT APP CONTAINER -->
   <div id="app-root"></div>
 
@@ -198,7 +184,7 @@
         return d.toISOString();
       };
       return {
-        currentView: 'landing',
+        currentView: 'dashboard',
         authTab: 'register',
         otpSent: false,
         otpCodeInput: '',
@@ -877,6 +863,7 @@
     }
 
     function navigateTo(view) {
+      if (view === 'landing' || view === 'auth') view = 'dashboard';
       state.currentView = view;
       if (view === 'checkout') {
         const cs = getCartSummary();
@@ -953,7 +940,7 @@
           <!-- Navbar -->
           <header class="sticky top-[44px] z-40 bg-white/90 backdrop-blur border-b border-slate-100">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-              <button type="button" onclick="navigateTo('landing')" class="flex items-center gap-2.5 shrink-0">
+              <button type="button" onclick="authLogout()" class="flex items-center gap-2.5 shrink-0">
                 <div class="w-9 h-9 rounded-xl bg-brand-700 text-white flex items-center justify-center shadow-sm">
                   <i data-lucide="store" class="w-5 h-5"></i>
                 </div>
@@ -1173,7 +1160,7 @@
             <div class="md:col-span-5 bg-brand-900 text-white p-7 flex flex-col justify-between relative overflow-hidden">
               <div class="absolute -bottom-16 -right-16 w-48 h-48 rounded-full bg-brand-700/40 blur-2xl"></div>
               <div class="relative">
-                <button type="button" onclick="navigateTo('landing')" class="inline-flex items-center gap-1.5 text-xs font-medium text-brand-200 hover:text-white mb-6">
+                <button type="button" onclick="authLogout()" class="inline-flex items-center gap-1.5 text-xs font-medium text-brand-200 hover:text-white mb-6">
                   <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Kembali ke Landing Page
                 </button>
                 <div class="flex items-center gap-2.5 mb-5">
@@ -1352,7 +1339,7 @@
             </nav>
 
             <div class="p-3 border-t border-slate-100">
-              <button type="button" onclick="navigateTo('landing')" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition">
+              <button type="button" onclick="authLogout()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition">
                 <i data-lucide="globe" class="w-4 h-4"></i>
                 <span>Lihat Landing Page</span>
               </button>
@@ -2964,9 +2951,6 @@
               <button type="button" onclick="confirmResetDemo()" class="px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold">Reset Data Demo</button>
               <span class="text-xs font-semibold px-3 py-2 rounded-xl bg-slate-100 text-slate-700">Mode: ${window.authUser && window.authUser.isAdmin ? 'Admin' : 'Pengunjung'}</span>
               <button type="button" onclick="authLogout()" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold">Keluar Akun (${escapeHtml((window.authUser && window.authUser.email) || '')})</button>
-              <button type="button" onclick="navigateTo('landing')" class="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5">
-                <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Keluar ke Landing
-              </button>
             </div>
           </div>
         </div>
@@ -3090,21 +3074,18 @@
 
     function render() {
       if (!window.authReady || !window.authUser) {
-        document.getElementById('flow-bar').style.display = 'none';
         document.getElementById('app-root').innerHTML = window.authReady
           ? renderLoginGate()
           : '<div class="min-h-screen flex items-center justify-center text-sm text-slate-500">Memeriksa akun...</div>';
         refreshIcons();
         return;
       }
-      document.getElementById('flow-bar').style.display = '';
       destroyCharts();
-      renderFlowBar();
       const root = document.getElementById('app-root');
       let html = '';
       switch (state.currentView) {
-        case 'landing': html = renderLanding(); break;
-        case 'auth': html = renderAuth(); break;
+        case 'landing':
+        case 'auth': html = renderDashboard(); break;
         case 'dashboard': html = renderDashboard(); break;
         case 'pos': html = renderPOS(); break;
         case 'checkout': html = renderCheckout(); break;
