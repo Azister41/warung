@@ -1725,9 +1725,9 @@
       return `
         <div class="bg-white rounded-2xl p-3.5 border transition flex flex-col justify-between ${qty > 0 ? 'border-brand-500 ring-2 ring-brand-100' : 'border-slate-200 hover:border-brand-300'} ${out ? 'opacity-60' : ''}">
           <div>
-            <div class="flex items-start justify-between gap-2 mb-2.5">
-              ${p.image ? `<img src="${p.image}" alt="" class="w-10 h-10 rounded-xl object-cover border border-slate-200" />` : `<div class="w-10 h-10 rounded-xl ${meta.bg} ${meta.border} border flex items-center justify-center text-xl">${meta.emoji}</div>`}
-              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
+            <div class="relative mb-2.5">
+              ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-full aspect-square rounded-xl object-cover border border-slate-200 bg-white" />` : `<div class="w-full aspect-square rounded-xl ${meta.bg} ${meta.border} border flex items-center justify-center text-5xl">${meta.emoji}</div>`}
+              <span class="absolute top-2 right-2 shadow-sm text-[10px] font-bold px-2 py-0.5 rounded-full ${
                 out ? 'bg-rose-100 text-rose-700' : p.stock <= state.profile.lowStockThreshold ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
               }">${out ? 'Habis' : `Stok ${p.stock}`}</span>
             </div>
@@ -2314,7 +2314,7 @@
         <tr class="hover:bg-slate-50/80 transition">
           <td class="py-3 px-4">
             <div class="flex items-center gap-2.5">
-              <span class="w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center text-base shrink-0">${meta.emoji}</span>
+              ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" class="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-white shrink-0" />` : `<span class="w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center text-base shrink-0">${meta.emoji}</span>`}
               <div>
                 <p class="font-bold text-slate-900">${escapeHtml(p.name)}</p>
                 <p class="text-[11px] text-slate-500">${escapeHtml(p.category)} • per ${escapeHtml(p.unit)}</p>
